@@ -76,7 +76,8 @@ if [[ "$FACE_SERVICE_CHANGED" -eq 1 ]]; then
     echo "Face-service files changed; rebuilding Docker image and recreating container..."
     (
         cd "$DEST_DIR"
-        docker compose up -d --build --force-recreate face-service
+        # Keep the project identity stable when running from the deployment folder.
+        docker compose -p gallery-work up -d --build --force-recreate face-service
     )
 else
     echo "Face-service files unchanged; Docker rebuild not required."

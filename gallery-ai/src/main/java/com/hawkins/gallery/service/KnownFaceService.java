@@ -23,7 +23,9 @@ import com.hawkins.gallery.repository.KnownFaceExampleRepository;
 import com.hawkins.gallery.repository.KnownPersonRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class KnownFaceService {
@@ -96,12 +98,30 @@ public class KnownFaceService {
 
     @Transactional(readOnly = true)
     public List<KnownPersonSummary> summaries() {
-        return people.findAllWithExampleCount().stream()
-                .map(row -> new KnownPersonSummary(
-                        row.id(),
-                        row.displayName(),
-                        Math.toIntExact(row.exampleCount())))
-                .toList();
+        long started = System.nanoTime();
+        long queryFinished = 0;
+        int personCount = 0;
+        String outcome = "error";
+        try {
+            var rows = people.findAllWithExampleCount();
+            queryFinished = System.nanoTime();
+            personCount = rows.size();
+            var summaries = rows.stream()
+                    .map(row -> new KnownPersonSummary(
+                            row.id(), row.displayName(), Math.toIntExact(row.exampleCount())))
+                    .toList();
+            outcome = "success";
+            return summaries;
+        } finally {
+            long finished = System.nanoTime();
+            // Query includes repository execution and projection materialisation.
+            // Transaction interceptor work outside this method is not included.
+            log.debug("Known-person timing: outcome={} persons={} query_ms={} mapping_ms={} total_ms={}",
+                    outcome, personCount,
+                    ((queryFinished == 0 ? finished : queryFinished) - started) / 1_000_000.0,
+                    queryFinished == 0 ? null : (finished - queryFinished) / 1_000_000.0,
+                    (finished - started) / 1_000_000.0);
+        }
     }
 
     @Transactional(readOnly = true)

@@ -134,3 +134,92 @@ Defaults are in `gallery-app/src/main/resources/application.yml`. They can be ov
 - `OLLAMA_BASE_URL`
 
 The included VS Code launch profile supplies the development defaults.
+
+### AI response and known-person timings
+
+To measure DeepFace response handling and known-person summaries, enable these
+loggers in `gallery-app/src/main/resources/application.yml`:
+
+```yaml
+logging:
+  level:
+    com.hawkins.gallery.service.DeepFaceClient: DEBUG
+    com.hawkins.gallery.service.KnownFaceService: DEBUG
+```
+
+`DeepFace timing` reports `request_ms` (upload, remote inference and response-body
+read), `parse_ms` (JSON binding and crop decoding), `total_ms`, face count and
+outcome. `Known-person timing` reports `query_ms` (repository call including
+projection materialisation), `mapping_ms` (conversion to UI summaries),
+`total_ms`, person count and outcome. Transaction setup/commit outside the
+summary method is excluded. Durations use a monotonic clock and fractional
+milliseconds; a stage that was never reached is logged as `null`.
+
+Compare repeated runs with the same images and database contents after warm-up;
+separate successful and failed calls. These logs measure the current code, not
+an automatic before/after comparison. Remote model latency and database caches
+can dominate total time, so use the stage timings when evaluating parsing or
+projection changes. Disable these DEBUG loggers when finished measuring.
+
+Face-service container logs also report `Face profile` entries with
+`uploadSaveMs`, `decodeMs`, `queueWaitMs`, `inferenceMs`, `responseMs` and
+`totalMs`. `uploadSaveMs` covers reading the already-parsed upload and saving it
+to a temporary file, not the entire network upload. `inferenceMs` includes
+thread-pool dispatch and model execution, but excludes semaphore waiting.
+`responseMs` includes worker dispatch, crop encoding, embedding normalisation
+and JSON serialisation. `totalMs` ends after temporary-file cleanup and excludes
+network response transmission. Failed and no-face requests are logged too;
+stages not reached are omitted.
+
+NSFW profiles now report `queueWaitMs` separately from `inferenceMs` as well.
+The existing NSFW `uploadReadMs` and `tempfileWriteMs` fields remain aliases for
+the same combined read/write measurement; do not add them together.
+
+After rebuilding/restarting the face service, inspect these profiles with
+`docker compose logs -f face-service`. Compare the same images after warm-up;
+no detector, input-resolution or concurrency settings were changed.
+
+Run the dependency-light pipeline checks (requires NumPy) with:
+`python3 -m unittest discover -s face-service/tests -v`.
+These checks cover queue ownership and response construction with model/codec
+stubs; real model output equivalence requires the container and GPU runtime.
+
+### Benchmark inference concurrency
+
+Production Compose configuration uses `MAX_CONCURRENT_INFERENCE=2`. The
+115-image mixed face/NSFW benchmark achieved 13.21 requests/s versus 7.71 at
+concurrency 1, with zero failures and matching face counts across both trials.
+
+Use a fixed directory of representative JPEG/PNG/WebP images, including images
+with small faces, several faces, and no faces. Pause gallery enrichment and other
+GPU workloads before running. The runner creates one temporary GPU container at
+a time using the deployed face-service image and its mounted model cache. It
+leaves the existing service running, so its resident GPU memory is part of the
+baseline; avoid sending it requests during the experiment.
+
+```bash
+python3 scripts/benchmark-face-service.py /path/to/sample-images \
+  --mixed --clients 6 --repeats 3 --trials 2 \
+  --output /tmp/gallery-inference-benchmark
+```
+
+The output directory must not already exist. Docker access, the NVIDIA container
+runtime and Python 3 are required. Host `nvidia-smi` supplies optional GPU memory
+and utilisation samples; absent samples appear as an empty GPU report.
+
+Each trial warms every image sequentially, then sends the same workload at
+inference concurrency 1 and 2. Trial order alternates (1/2, then 2/1). `--mixed`
+includes NSFW requests; omit it to measure face detection alone. The client
+count limits outstanding requests, independently of the inference-slot count.
+Temporary containers use random localhost ports and are removed on normal exit
+or handled errors. An abrupt process kill may leave a `gallery-benchmark-*`
+container to remove manually.
+
+Results include an image/hash manifest, per-request latency and failures,
+successful requests/second, median/p95/max latency, server queue/inference
+statistics, raw container logs and GPU samples. GPU usage is device-wide, not
+attributed solely to the benchmark. Client latency starts after reading and
+constructing the upload; wall-clock throughput includes that preparation.
+Compare repeated trials, error rates and face counts before changing the
+production concurrency. Faster results with missing faces or errors should not
+be treated as a win. This benchmark does not modify production settings.

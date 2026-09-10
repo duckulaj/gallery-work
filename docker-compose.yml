@@ -12,6 +12,7 @@ services:
       DEEPFACE_DETECTOR: retinaface
       DEEPFACE_MIN_CONFIDENCE: "0.5"
       AI_REQUIRE_GPU: "true"
+      MAX_CONCURRENT_INFERENCE: "2"
     volumes:
       - deepface-weights:/home/gallery/.deepface
       - ./data/gallery/face-crops:/data/gallery/face-crops

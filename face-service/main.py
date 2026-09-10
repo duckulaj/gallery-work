@@ -13,7 +13,7 @@ import asyncio
 import os
 import tempfile
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -63,6 +63,27 @@ EXPLICIT_CLASSES = {
     "FEMALE_BREAST_EXPOSED",
     "BUTTOCKS_EXPOSED",
 }
+
+
+@contextmanager
+def _timed_stage(profile: dict, name: str):
+    """Record completed or failed stages using a monotonic clock."""
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        profile[name] = round((time.perf_counter() - started) * 1000, 3)
+
+
+async def _run_inference(profile: dict, function, *args):
+    # Keep semaphore wait separate from worker dispatch and model execution.
+    with _timed_stage(profile, "queueWaitMs"):
+        await _inference_slots.acquire()
+    try:
+        with _timed_stage(profile, "inferenceMs"):
+            return await run_in_threadpool(function, *args)
+    finally:
+        _inference_slots.release()
 
 
 def _package_version(package_name: str) -> str:
@@ -261,10 +282,8 @@ async def detect_nsfw(file: UploadFile = File(...)):
         detector = get_nsfw_detector()
         model_init_ms = (time.perf_counter() - model_started) * 1000
 
-        inference_started = time.perf_counter()
-        async with _inference_slots:
-            detections = await run_in_threadpool(detector.detect, tmp_path)
-        inference_ms = (time.perf_counter() - inference_started) * 1000
+        inference_profile = {}
+        detections = await _run_inference(inference_profile, detector.detect, tmp_path)
 
         scoring_started = time.perf_counter()
         explicit_detections = []
@@ -296,7 +315,7 @@ async def detect_nsfw(file: UploadFile = File(...)):
             "uploadReadMs": round(upload_read_ms, 2),
             "tempfileWriteMs": round(tempfile_write_ms, 2),
             "modelInitMs": round(model_init_ms, 2),
-            "inferenceMs": round(inference_ms, 2),
+            **inference_profile,
             "scoringMs": round(scoring_ms, 2),
             "totalMs": round(total_ms, 2),
         }
@@ -351,6 +370,69 @@ def _is_allowed_image(contents: bytes, suffix: str) -> bool:
     return any(contents[: len(magic)] == magic for magic in _MAGIC_BYTES)
 
 
+
+def _prepare_face_response(img, results):
+    """Build crops, normalise embeddings and serialise JSON in a worker thread."""
+    h_img, w_img = img.shape[:2]
+    faces = []
+
+    for result in results:
+        confidence = float(result.get("face_confidence", 0.0))
+        if confidence < MIN_CONFIDENCE:
+            continue
+
+        area = result.get("facial_area", {})
+        x = int(area.get("x", 0))
+        y = int(area.get("y", 0))
+        w = int(area.get("w", 0))
+        h = int(area.get("h", 0))
+
+        if w < MIN_FACE_SIZE or h < MIN_FACE_SIZE:
+            continue
+
+        # Reject malformed/out-of-frame boxes before crop generation.
+        if x >= w_img or y >= h_img or x + w <= 0 or y + h <= 0:
+            continue
+
+        pad = int(min(w, h) * FACE_CROP_PADDING)
+        x1 = max(0, x - pad)
+        y1 = max(0, y - pad)
+        x2 = min(w_img, x + w + pad)
+        y2 = min(h_img, y + h + pad)
+
+        crop = img[y1:y2, x1:x2]
+        if crop.size == 0:
+            continue
+
+        ok, encoded = cv2.imencode(
+            ".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
+        )
+        crop_b64 = (
+            base64.b64encode(encoded.tobytes()).decode("ascii") if ok else ""
+        )
+
+        embedding = result.get("embedding", [])
+        arr = np.asarray(embedding, dtype=np.float32)
+        if arr.ndim != 1 or arr.size == 0 or not np.all(np.isfinite(arr)):
+            continue
+
+        norm = float(np.linalg.norm(arr))
+        if norm <= 0.0:
+            continue
+        arr /= norm
+
+        faces.append(
+            {
+                "bbox": {"x": x, "y": y, "w": w, "h": h},
+                "confidence": confidence,
+                "embedding": arr.tolist(),
+                "crop_b64": crop_b64,
+            }
+        )
+
+    return JSONResponse(content={"faces": faces})
+
+
 @app.post("/detect")
 async def detect_faces(file: UploadFile = File(...)):
     """
@@ -361,9 +443,13 @@ async def detect_faces(file: UploadFile = File(...)):
     a base64-encoded JPEG crop.
     """
     tmp_path = None
+    request_started = time.perf_counter()
+    profile = {}
+    outcome = "error"
 
     try:
-        tmp_path, supplied_suffix, header = await _save_bounded_upload(file, _DETECT_ALLOWED_SUFFIXES)
+        with _timed_stage(profile, "uploadSaveMs"):
+            tmp_path, supplied_suffix, header = await _save_bounded_upload(file, _DETECT_ALLOWED_SUFFIXES)
         if not _is_allowed_image(header, supplied_suffix):
             return JSONResponse(
                 status_code=400,
@@ -371,7 +457,8 @@ async def detect_faces(file: UploadFile = File(...)):
             )
 
         # Validate that OpenCV can decode the upload before running the models.
-        img = await run_in_threadpool(cv2.imread, tmp_path)
+        with _timed_stage(profile, "decodeMs"):
+            img = await run_in_threadpool(cv2.imread, tmp_path)
         if img is None:
             return JSONResponse(
                 status_code=400,
@@ -387,16 +474,16 @@ async def detect_faces(file: UploadFile = File(...)):
             # Unlike the old service, real gallery images require an actual face
             # detection. This prevents DeepFace from embedding the whole image when
             # no face is present.
-            async with _inference_slots:
-                results = await run_in_threadpool(
-                    lambda: DeepFace.represent(
-                        img_path=tmp_path,
-                        model_name=MODEL_NAME,
-                        detector_backend=DETECTOR_BACKEND,
-                        enforce_detection=True,
-                        align=True,
-                    )
-                )
+            results = await _run_inference(
+                profile,
+                lambda: DeepFace.represent(
+                    img_path=img,
+                    model_name=MODEL_NAME,
+                    detector_backend=DETECTOR_BACKEND,
+                    enforce_detection=True,
+                    align=True,
+                ),
+            )
         except ValueError as exc:
             # DeepFace raises ValueError when no face can be detected. For a gallery
             # index that is a normal result, not a server error.
@@ -406,67 +493,14 @@ async def detect_faces(file: UploadFile = File(...)):
                 or "cannot be detected" in message
                 or "face could not" in message
             ):
+                outcome = "no_faces"
                 return JSONResponse(content={"faces": []})
             raise
 
-        h_img, w_img = img.shape[:2]
-        faces = []
-
-        for result in results:
-            confidence = float(result.get("face_confidence", 0.0))
-            if confidence < MIN_CONFIDENCE:
-                continue
-
-            area = result.get("facial_area", {})
-            x = int(area.get("x", 0))
-            y = int(area.get("y", 0))
-            w = int(area.get("w", 0))
-            h = int(area.get("h", 0))
-
-            if w < MIN_FACE_SIZE or h < MIN_FACE_SIZE:
-                continue
-
-            # Reject malformed/out-of-frame boxes before crop generation.
-            if x >= w_img or y >= h_img or x + w <= 0 or y + h <= 0:
-                continue
-
-            pad = int(min(w, h) * FACE_CROP_PADDING)
-            x1 = max(0, x - pad)
-            y1 = max(0, y - pad)
-            x2 = min(w_img, x + w + pad)
-            y2 = min(h_img, y + h + pad)
-
-            crop = img[y1:y2, x1:x2]
-            if crop.size == 0:
-                continue
-
-            ok, encoded = cv2.imencode(
-                ".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
-            )
-            crop_b64 = (
-                base64.b64encode(encoded.tobytes()).decode("ascii") if ok else ""
-            )
-
-            embedding = result.get("embedding", [])
-            arr = np.asarray(embedding, dtype=np.float32)
-            if arr.ndim != 1 or arr.size == 0 or not np.all(np.isfinite(arr)):
-                continue
-
-            norm = float(np.linalg.norm(arr))
-            if norm <= 0.0:
-                continue
-            arr /= norm
-
-            faces.append(
-                {
-                    "bbox": {"x": x, "y": y, "w": w, "h": h},
-                    "confidence": confidence,
-                    "embedding": arr.tolist(),
-                    "crop_b64": crop_b64,
-                }
-            )
-
-        return JSONResponse(content={"faces": faces})
+        with _timed_stage(profile, "responseMs"):
+            response = await run_in_threadpool(_prepare_face_response, img, results)
+        outcome = "success"
+        return response
 
     except ValueError:
         return JSONResponse(status_code=413, content={"error": "Upload exceeds the configured size limit", "faces": []})
@@ -478,6 +512,8 @@ async def detect_faces(file: UploadFile = File(...)):
         )
     finally:
         _safe_unlink(tmp_path)
+        profile["totalMs"] = round((time.perf_counter() - request_started) * 1000, 3)
+        print(f"[face-service] Face profile {file.filename}: outcome={outcome} {profile}", flush=True)
 
 
 if __name__ == "__main__":

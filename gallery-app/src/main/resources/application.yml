@@ -107,3 +107,8 @@ spring:
       on-profile: dev
   thymeleaf:
     cache: false
+
+    logging:
+  level:
+    com.hawkins.gallery.service.DeepFaceClient: DEBUG
+    com.hawkins.gallery.service.KnownFaceService: DEBUG

@@ -63,6 +63,10 @@ public class DeepFaceClient {
     /** Detect all faces in {@code imagePath}. Returns an empty list if the service is
      *  unavailable or the image contains no detectable faces. */
     public List<DetectedFace> detect(Path imagePath) {
+        long started = System.nanoTime();
+        long requestFinished = 0;
+        int faceCount = 0;
+        String outcome = "error";
         try {
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             body.add("file", new FileSystemResource(imagePath));
@@ -74,15 +78,29 @@ public class DeepFaceClient {
                     .retrieve()
                     .body(String.class);
 
-            return parseFaces(json);
+            requestFinished = System.nanoTime();
+            List<DetectedFace> faces = parseFaces(json);
+            faceCount = faces.size();
+            outcome = "success";
+            return faces;
 
         } catch (ResourceAccessException ex) {
+            outcome = "unavailable";
             log.warn("DeepFace service unavailable ({}): face detection skipped for {}",
                     ex.getMessage(), imagePath.getFileName());
             return List.of();
         } catch (Exception ex) {
             log.error("DeepFace detect error for {}: {}", imagePath.getFileName(), ex.getMessage());
             return List.of();
+        } finally {
+            long finished = System.nanoTime();
+            // Request includes upload, remote inference, and reading the response body.
+            // Parsing includes JSON binding, embedding conversion, and crop decoding.
+            log.debug("DeepFace timing: file={} outcome={} faces={} request_ms={} parse_ms={} total_ms={}",
+                    imagePath.getFileName(), outcome, faceCount,
+                    ((requestFinished == 0 ? finished : requestFinished) - started) / 1_000_000.0,
+                    requestFinished == 0 ? null : (finished - requestFinished) / 1_000_000.0,
+                    (finished - started) / 1_000_000.0);
         }
     }
 
