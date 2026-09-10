@@ -98,9 +98,9 @@ public class KnownFaceService {
     public List<KnownPersonSummary> summaries() {
         return people.findAllWithExampleCount().stream()
                 .map(row -> new KnownPersonSummary(
-                        (String) row[0],
-                        (String) row[1],
-                        Math.toIntExact((Long) row[2])))
+                        row.id(),
+                        row.displayName(),
+                        Math.toIntExact(row.exampleCount())))
                 .toList();
     }
 

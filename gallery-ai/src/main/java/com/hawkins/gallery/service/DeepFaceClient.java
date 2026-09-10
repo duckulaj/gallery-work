@@ -2,7 +2,7 @@ package com.hawkins.gallery.service;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
@@ -11,7 +11,8 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
@@ -31,11 +32,30 @@ import lombok.extern.slf4j.Slf4j;
 public class DeepFaceClient {
 
     public record DetectedFace(
-            Map<String, Integer> bbox,
+            BoundingBox bbox,
             float confidence,
             float[] embedding,
             byte[] cropJpeg
     ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record BoundingBox(int x, int y, int w, int h) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record DetectionResponse(List<FaceResponse> faces) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record FaceResponse(
+            BoundingBox bbox,
+            Float confidence,
+            float[] embedding,
+            @JsonProperty("crop_b64") String cropBase64
+    ) {
+        private FaceResponse {
+            Objects.requireNonNull(confidence, "Missing face confidence");
+            Objects.requireNonNull(embedding, "Missing face embedding");
+        }
+    }
 
     private final RestClient restClient;
     private final ObjectMapper mapper;
@@ -66,33 +86,21 @@ public class DeepFaceClient {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private List<DetectedFace> parseFaces(String json) throws Exception {
         if (json == null || json.isBlank()) {
             return List.of();
         }
-        Map<String, Object> root = mapper.readValue(json, new TypeReference<>() {});
-        List<Map<String, Object>> faces = (List<Map<String, Object>>) root.get("faces");
-        if (faces == null || faces.isEmpty()) {
+        DetectionResponse response = mapper.readValue(json, DetectionResponse.class);
+        if (response == null || response.faces() == null || response.faces().isEmpty()) {
             return List.of();
         }
 
-        return faces.stream().map(f -> {
-            Map<String, Integer> bbox = (Map<String, Integer>) f.get("bbox");
-            float confidence = ((Number) f.get("confidence")).floatValue();
-
-            List<Number> embList = (List<Number>) f.get("embedding");
-            float[] embedding = new float[embList.size()];
-            for (int i = 0; i < embList.size(); i++) {
-                embedding[i] = embList.get(i).floatValue();
-            }
-
-            String b64 = (String) f.get("crop_b64");
+        return response.faces().stream().map(face -> {
+            String b64 = face.cropBase64();
             byte[] crop = (b64 != null && !b64.isEmpty())
                     ? java.util.Base64.getDecoder().decode(b64)
                     : new byte[0];
-
-            return new DetectedFace(bbox, confidence, embedding, crop);
+            return new DetectedFace(face.bbox(), face.confidence(), face.embedding(), crop);
         }).toList();
     }
 }
