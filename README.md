@@ -95,6 +95,11 @@ java -jar gallery-app/target/gallery-app-1.0.0-SNAPSHOT.jar
 By default, `build.sh` deploys `GalleryApp.jar`, all shell scripts, the Docker
 Compose file, and the complete face-service build context to
 `/home/jonathan/Gallery`. Set `DEST_DIR` to deploy elsewhere.
+During deployment, `build.sh` creates
+`$GALLERY_DATA_ROOT/gallery/ai-settings.properties` (default:
+`~/Gallery-App/data/gallery/ai-settings.properties`) from
+`config/default-ai-settings.properties` only when no settings file exists.
+Existing settings are preserved across deployments.
 
 ## Application addresses
 

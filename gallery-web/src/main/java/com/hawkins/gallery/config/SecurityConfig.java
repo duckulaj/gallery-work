@@ -36,7 +36,8 @@ public class SecurityConfig {
         return http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/css/**", "/js/**", "/actuator/health").permitAll()
-                        .requestMatchers("/assets/**", "/albums/**", "/faces/**", "/review/**").hasRole("ADMIN")
+                        .requestMatchers("/assets/**", "/albums/**", "/faces/**", "/review/**", "/settings/**")
+                        .hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(login -> login.defaultSuccessUrl("/", true))
                 .logout(logout -> logout.logoutSuccessUrl("/login?logout"))

@@ -35,6 +35,8 @@ fingerprint_face_service() {
 }
 
 mkdir -p "$DEST_DIR"
+GALLERY_DATA_ROOT="${GALLERY_DATA_ROOT:-$HOME/Gallery-App/data}" \
+    "$PWD/scripts/ensure-ai-settings.sh" "$PWD/config/default-ai-settings.properties"
 source_face_service_fingerprint="$(fingerprint_face_service ".")"
 deployed_face_service_fingerprint="$(fingerprint_face_service "$DEST_DIR")"
 if [[ "$source_face_service_fingerprint" != "$deployed_face_service_fingerprint" ]]; then

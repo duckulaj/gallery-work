@@ -6,6 +6,9 @@
     <th:block th:replace="~{fragments/sidebar :: albumNodes(nodes=${albumTree})}"></th:block>
   </nav>
   <div class="file-sidebar-footer">
+    <a class="faces-nav-link" th:href="@{/settings}" hx-boost="false">
+      <i class="bi bi-gear"></i><span>Settings</span>
+    </a>
     <a class="faces-nav-link" th:href="@{/review}" hx-boost="false">
       <i class="bi bi-shield-exclamation"></i><span>Sensitive review</span>
     </a>

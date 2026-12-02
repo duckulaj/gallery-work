@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Settings · Gallery</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<main class="container py-4" style="max-width: 960px">
+  <header class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0"><i class="bi bi-gear me-2"></i>AI Settings</h1>
+    <a class="btn btn-outline-secondary" th:href="@{/}"><i class="bi bi-arrow-left me-1"></i>Gallery</a>
+  </header>
+
+  <div class="alert alert-info">
+    Changes are saved to the application data directory and take effect after restarting Gallery.
+    Model names must match models available to the configured Ollama server.
+  </div>
+  <div class="alert alert-success" th:if="${saved}">
+    Settings saved. Restart the application to apply them.
+  </div>
+  <div class="alert alert-danger" th:if="${saveError}" th:text="${saveError}"></div>
+  <div class="alert alert-warning">
+    Changing the embedding model can make existing semantic vectors incompatible. After restarting,
+    queue a full AI re-index from the gallery before relying on semantic search.
+  </div>
+
+  <form th:action="@{/settings}" th:object="${settings}" method="post">
+    <section class="card mb-4">
+      <div class="card-header"><h2 class="h5 mb-0">Ollama models</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="chatModel">Chat / fallback model</label>
+          <input class="form-control" id="chatModel" th:field="*{chatModel}" required>
+          <div class="form-text">Used when vision analysis is disabled or unavailable.</div>
+          <div class="text-danger small" th:errors="*{chatModel}"></div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="chatTemperature">Chat temperature</label>
+          <input class="form-control" id="chatTemperature" type="number" min="0" max="2" step="0.05"
+                 th:field="*{chatTemperature}">
+          <div class="text-danger small" th:errors="*{chatTemperature}"></div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="visionModel">Image vision model</label>
+          <input class="form-control" id="visionModel" th:field="*{visionModel}" required>
+          <div class="form-text">Ollama model used to describe and tag gallery images.</div>
+          <div class="text-danger small" th:errors="*{visionModel}"></div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="embeddingModel">Embedding model</label>
+          <input class="form-control" id="embeddingModel" th:field="*{embeddingModel}" required>
+          <div class="form-text">Used for semantic indexing and search.</div>
+          <div class="text-danger small" th:errors="*{embeddingModel}"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="card-header"><h2 class="h5 mb-0">Background enrichment</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-12 form-check form-switch ms-2">
+          <input class="form-check-input" id="backgroundEnabled" type="checkbox" th:field="*{backgroundEnabled}">
+          <label class="form-check-label" for="backgroundEnabled">Enable background AI enrichment</label>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="backgroundMaxInFlight">Maximum in-flight jobs</label>
+          <input class="form-control" id="backgroundMaxInFlight" type="number" min="1" th:field="*{backgroundMaxInFlight}">
+          <div class="text-danger small" th:errors="*{backgroundMaxInFlight}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="backgroundFixedDelayMs">Scheduler delay (ms)</label>
+          <input class="form-control" id="backgroundFixedDelayMs" type="number" min="100" th:field="*{backgroundFixedDelayMs}">
+          <div class="text-danger small" th:errors="*{backgroundFixedDelayMs}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="backgroundWorkerThreads">Worker threads</label>
+          <input class="form-control" id="backgroundWorkerThreads" type="number" min="1" th:field="*{backgroundWorkerThreads}">
+          <div class="text-danger small" th:errors="*{backgroundWorkerThreads}"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="card-header"><h2 class="h5 mb-0">Vision generation</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-12 form-check form-switch ms-2">
+          <input class="form-check-input" id="visionEnabled" type="checkbox" th:field="*{visionEnabled}">
+          <label class="form-check-label" for="visionEnabled">Enable image vision analysis</label>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionTemperature">Temperature</label>
+          <input class="form-control" id="visionTemperature" type="number" min="0" max="2" step="0.05" th:field="*{visionTemperature}">
+          <div class="text-danger small" th:errors="*{visionTemperature}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionNumPredict">Max output tokens</label>
+          <input class="form-control" id="visionNumPredict" type="number" min="1" th:field="*{visionNumPredict}">
+          <div class="text-danger small" th:errors="*{visionNumPredict}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionResizeSize">Image resize size</label>
+          <input class="form-control" id="visionResizeSize" type="number" min="1" th:field="*{visionResizeSize}">
+          <div class="text-danger small" th:errors="*{visionResizeSize}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionNumCtx">Context length</label>
+          <input class="form-control" id="visionNumCtx" type="number" min="1" th:field="*{visionNumCtx}">
+          <div class="text-danger small" th:errors="*{visionNumCtx}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionTopK">Top K</label>
+          <input class="form-control" id="visionTopK" type="number" min="1" th:field="*{visionTopK}">
+          <div class="text-danger small" th:errors="*{visionTopK}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionTopP">Top P</label>
+          <input class="form-control" id="visionTopP" type="number" min="0" max="1" step="0.05" th:field="*{visionTopP}">
+          <div class="text-danger small" th:errors="*{visionTopP}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionRepeatPenalty">Repeat penalty</label>
+          <input class="form-control" id="visionRepeatPenalty" type="number" min="0" step="0.05" th:field="*{visionRepeatPenalty}">
+          <div class="text-danger small" th:errors="*{visionRepeatPenalty}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionNumBatch">Batch size</label>
+          <input class="form-control" id="visionNumBatch" type="number" min="1" th:field="*{visionNumBatch}">
+          <div class="text-danger small" th:errors="*{visionNumBatch}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="visionKeepAlive">Keep model loaded</label>
+          <input class="form-control" id="visionKeepAlive" th:field="*{visionKeepAlive}" required>
+          <div class="form-text">Ollama duration, for example 10m or 1h.</div>
+          <div class="text-danger small" th:errors="*{visionKeepAlive}"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="card-header"><h2 class="h5 mb-0">Face recognition</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-12 form-check form-switch ms-2">
+          <input class="form-check-input" id="faceRecognitionEnabled" type="checkbox" th:field="*{faceRecognitionEnabled}">
+          <label class="form-check-label" for="faceRecognitionEnabled">Enable face recognition service</label>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="faceRecognitionThreshold">Match threshold (0–1)</label>
+          <input class="form-control" id="faceRecognitionThreshold" type="number" min="0" max="1" step="0.01"
+                 th:field="*{faceRecognitionThreshold}">
+          <div class="text-danger small" th:errors="*{faceRecognitionThreshold}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="faceRecognitionFixedDelayMs">Scheduler delay (ms)</label>
+          <input class="form-control" id="faceRecognitionFixedDelayMs" type="number" min="100"
+                 th:field="*{faceRecognitionFixedDelayMs}">
+          <div class="text-danger small" th:errors="*{faceRecognitionFixedDelayMs}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="faceRecognitionBatchSize">Batch size</label>
+          <input class="form-control" id="faceRecognitionBatchSize" type="number" min="1"
+                 th:field="*{faceRecognitionBatchSize}">
+          <div class="text-danger small" th:errors="*{faceRecognitionBatchSize}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="faceRecognitionWorkerThreads">Worker threads</label>
+          <input class="form-control" id="faceRecognitionWorkerThreads" type="number" min="1"
+                 th:field="*{faceRecognitionWorkerThreads}">
+          <div class="text-danger small" th:errors="*{faceRecognitionWorkerThreads}"></div>
+        </div>
+        <p class="form-text mb-0">Face recognition is provided by the configured face service, not by Ollama.</p>
+      </div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="card-header"><h2 class="h5 mb-0">Sensitive-content review</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-12 form-check form-switch ms-2">
+          <input class="form-check-input" id="nsfwEnabled" type="checkbox" th:field="*{nsfwEnabled}">
+          <label class="form-check-label" for="nsfwEnabled">Enable sensitive-content analysis</label>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="nsfwReviewThreshold">Review threshold (0–1)</label>
+          <input class="form-control" id="nsfwReviewThreshold" type="number" min="0" max="1" step="0.01"
+                 th:field="*{nsfwReviewThreshold}">
+          <div class="text-danger small" th:errors="*{nsfwReviewThreshold}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="nsfwFixedDelayMs">Scheduler delay (ms)</label>
+          <input class="form-control" id="nsfwFixedDelayMs" type="number" min="100" th:field="*{nsfwFixedDelayMs}">
+          <div class="text-danger small" th:errors="*{nsfwFixedDelayMs}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="nsfwBatchSize">Batch size</label>
+          <input class="form-control" id="nsfwBatchSize" type="number" min="1" th:field="*{nsfwBatchSize}">
+          <div class="text-danger small" th:errors="*{nsfwBatchSize}"></div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="nsfwWorkerThreads">Worker threads</label>
+          <input class="form-control" id="nsfwWorkerThreads" type="number" min="1" th:field="*{nsfwWorkerThreads}">
+          <div class="text-danger small" th:errors="*{nsfwWorkerThreads}"></div>
+        </div>
+        <p class="form-text mb-0">Sensitive-content analysis is provided by the configured review service, not by Ollama.</p>
+      </div>
+    </section>
+
+    <div class="d-flex gap-2 mb-5">
+      <button class="btn btn-primary" type="submit"><i class="bi bi-save me-1"></i>Save settings</button>
+      <a class="btn btn-outline-secondary" th:href="@{/}">Cancel</a>
+    </div>
+  </form>
+</main>
+</body>
+</html>

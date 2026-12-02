@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: optional:file:${GALLERY_DATA_ROOT:${user.home}/Gallery-App/data}/gallery/ai-settings.properties
   datasource:
     url: ${GALLERY_DB_URL:jdbc:postgresql://localhost:5432/gallery_ai}
     username: ${GALLERY_DB_USERNAME:gallery_user}
@@ -40,7 +42,7 @@ spring:
         model: gemma3:4b
         temperature: 0.2
       embedding:
-        model: mxbai-embed-large
+        model: mxbai-embed-large:latest
 app:
   security:
     admin-username: ${GALLERY_ADMIN_USERNAME:gallery}
@@ -62,7 +64,7 @@ app:
       ai-resize-cache-entries: 512
     vision:
       enabled: true
-      model: minicpm-v4.6
+      model: minicpm-v4.6:latest
       temperature: 0.0
       num-predict: 512
       resize-size: 768
