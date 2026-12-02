@@ -14,7 +14,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hawkins.gallery.domain.AiStatus;
-import com.hawkins.gallery.domain.AssetMetadata;
 import com.hawkins.gallery.domain.KnownFaceExample;
 import com.hawkins.gallery.domain.KnownPerson;
 import com.hawkins.gallery.repository.AssetMetadataRepository;
@@ -84,14 +83,13 @@ public class KnownFaceService {
             throw new IllegalStateException("Could not store the detected face embedding");
         }
 
-        AssetMetadata meta = metas.findById(assetId).orElse(null);
-        if (meta != null) {
+        metas.findById(assetId).ifPresent(meta -> {
             meta.setFaceNames(mergeJsonList(meta.getFaceNames(), cleanName));
             meta.setAiStatus(AiStatus.PENDING);
             meta.setAiError(null);
             meta.setAiUpdatedAt(Instant.now());
             metas.save(meta);
-        }
+        });
 
         return new KnownFaceResult(cleanName, "Saved known face example for " + cleanName + ". Background AI will use it on future images.");
     }

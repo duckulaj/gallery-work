@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import com.hawkins.gallery.service.AlbumService;
@@ -14,13 +15,14 @@ import com.hawkins.gallery.service.AlbumService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
+@RequestMapping("/albums")
 @Controller
 @RequiredArgsConstructor
 public class AlbumController {
 
     private final AlbumService albumService;
 
-    @PostMapping("/albums")
+    @PostMapping
     public void create(@RequestParam String name,
                        @RequestParam(required = false) String parentId,
                        @RequestParam(required = false) String returnFolderId,
@@ -37,7 +39,7 @@ public class AlbumController {
         }
     }
 
-    @DeleteMapping("/albums/{id}")
+    @DeleteMapping("/{id}")
     public void delete(@PathVariable String id,
                        @RequestHeader(value = "HX-Request", required = false) String hxRequest,
                        HttpServletResponse response) throws IOException {
@@ -50,7 +52,7 @@ public class AlbumController {
         }
     }
 
-    @PostMapping("/albums/{id}/rename")
+    @PostMapping("/{id}/rename")
     public void rename(@PathVariable String id,
                        @RequestParam String name,
                        @RequestParam(required = false) String returnFolderId,

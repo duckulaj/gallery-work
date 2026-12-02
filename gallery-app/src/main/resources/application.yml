@@ -9,6 +9,7 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
+        generate_statistics: ${GALLERY_HIBERNATE_STATISTICS:false}
         jdbc:
           batch_size: 50
         order_inserts: true
@@ -91,12 +92,15 @@ app:
   review:
     quarantine-root: ${GALLERY_DATA_ROOT:${user.home}/Gallery-App/data}/gallery/quarantine
 server:
-  address: ${GALLERY_BIND_ADDRESS:127.0.0.1}
+  address: ${GALLERY_BIND_ADDRESS:0.0.0.0}
 management:
   endpoints:
     web:
       exposure:
-        include: health,metrics,prometheus
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
   metrics:
     tags:
       application: gallery-app
@@ -110,5 +114,5 @@ spring:
 
     logging:
   level:
-    com.hawkins.gallery.service.DeepFaceClient: DEBUG
-    com.hawkins.gallery.service.KnownFaceService: DEBUG
+    com.hawkins.gallery.service.DeepFaceClient: INFO
+    com.hawkins.gallery.service.KnownFaceService: INFO

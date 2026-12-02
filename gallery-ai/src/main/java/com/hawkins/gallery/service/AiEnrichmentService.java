@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +37,15 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class AiEnrichmentService {
+    /** Submitted work, including tasks waiting for a worker; excludes database backlog. */
+    public int getInFlightCount() {
+        return inFlight.size();
+    }
+
+    public int getQueuedTaskCount() {
+        return ((java.util.concurrent.ThreadPoolExecutor) enrichmentExecutor).getQueue().size();
+    }
+
     private final AssetRepository assets;
     private final AssetMetadataRepository metas;
     private final AssetEmbeddingRepository embeddings;
@@ -143,10 +153,11 @@ public class AiEnrichmentService {
     }
 
     private void processAsset(String assetId) {
-        EnrichmentIntermediate intermediate = claimAndAnalyse(assetId);
-        if (intermediate == null) {
+        Optional<EnrichmentIntermediate> result = claimAndAnalyse(assetId);
+        if (result.isEmpty()) {
             return;
         }
+        EnrichmentIntermediate intermediate = result.orElseThrow();
 
         if (intermediate.applyKnownFaces() && intermediate.faceResult() != null) {
             knownFaceMatches.addAndGet(intermediate.faceResult().matchedFaces());
@@ -211,10 +222,10 @@ public class AiEnrichmentService {
                 .toList();
     }
 
-    /** Claim the asset and run EXIF, vision, and face matching. Returns null if skipped or failed. */
-    private EnrichmentIntermediate claimAndAnalyse(String assetId) {
+    /** Claim the asset and run EXIF, vision, and face matching. Empty means skipped or failed. */
+    private Optional<EnrichmentIntermediate> claimAndAnalyse(String assetId) {
         if (!claim(assetId)) {
-            return null;
+            return Optional.empty();
         }
         boolean applyKnownFaces = knownFaceApplicationAssets.remove(assetId);
         try {
@@ -240,12 +251,12 @@ public class AiEnrichmentService {
                     faceDetection.detectAndRecognise(assetId, original);
             sw.stop();
 
-            return new EnrichmentIntermediate(
-                    assetId, snapshot, original, exif, aiAnalysis, faceResult, applyKnownFaces, sw);
+            return Optional.of(new EnrichmentIntermediate(
+                    assetId, snapshot, original, exif, aiAnalysis, faceResult, applyKnownFaces, sw));
         } catch (Exception ex) {
             markFailed(assetId, ex);
             activeProcesses.remove(assetId);
-            return null;
+            return Optional.empty();
         }
     }
 
@@ -255,8 +266,9 @@ public class AiEnrichmentService {
             if (Thread.currentThread().isInterrupted()) {
                 throw new RuntimeException("Enrichment interrupted");
             }
-            AssetMetadata maybe = metas.findById(ir.assetId()).orElse(null);
-            if (maybe != null && maybe.getAiStatus() == AiStatus.CANCELLED) {
+            if (metas.findById(ir.assetId())
+                    .filter(metadata -> metadata.getAiStatus() == AiStatus.CANCELLED)
+                    .isPresent()) {
                 log.info("Enrichment for asset {} aborted because metadata marked CANCELLED", ir.assetId());
                 return;
             }
@@ -383,11 +395,7 @@ public class AiEnrichmentService {
     }
 
     private void markFailed(String assetId, Exception ex) {
-        tx().executeWithoutResult(status -> {
-            AssetMetadata m = metas.findById(assetId).orElse(null);
-            if (m == null) {
-                return;
-            }
+        tx().executeWithoutResult(status -> metas.findById(assetId).ifPresent(m -> {
             // If the metadata has already been set to CANCELLED due to a user cancellation,
             // don't overwrite the cancellation message with the exception text.
             if (m.getAiStatus() == AiStatus.CANCELLED && "Cancelled by user".equals(m.getAiError())) {
@@ -397,7 +405,7 @@ public class AiEnrichmentService {
             m.setAiError(trim(ex.getMessage(), 1800));
             m.setAiUpdatedAt(Instant.now());
             metas.save(m);
-        });
+        }));
     }
 
     private TransactionTemplate tx() {

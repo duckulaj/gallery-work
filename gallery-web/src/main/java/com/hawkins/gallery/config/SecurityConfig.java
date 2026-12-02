@@ -20,6 +20,18 @@ import lombok.extern.slf4j.Slf4j;
 public class SecurityConfig {
 
     @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
+        return http.securityMatcher("/actuator/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/prometheus").permitAll()
+                        .anyRequest().hasRole("ADMIN"))
+                .httpBasic(org.springframework.security.config.Customizer.withDefaults())
+                .build();
+    }
+
+    @Bean
     SecurityFilterChain gallerySecurity(HttpSecurity http) throws Exception {
         return http
                 .authorizeHttpRequests(auth -> auth

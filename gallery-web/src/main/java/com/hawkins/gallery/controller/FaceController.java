@@ -13,6 +13,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -25,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+@RequestMapping("/faces")
 @Controller
 @RequiredArgsConstructor
 public class FaceController {
@@ -38,7 +40,7 @@ public class FaceController {
      * Workspace view filtered to assets with unidentified faces.
      * Replaces the main workspace fragment via HTMX or returns a full page.
      */
-    @GetMapping("/faces/unidentified")
+    @GetMapping("/unidentified")
     public String unidentifiedFaces(Model model) {
         List<String> assetIds = List.copyOf(faceDetectionService.getUnidentifiedFaceAssetIds());
         var assets = assetService.findAllById(assetIds);
@@ -53,7 +55,7 @@ public class FaceController {
     /**
      * Preview fragment enriched with face-detection data for the given asset.
      */
-    @GetMapping("/faces/asset/{assetId}")
+    @GetMapping("/asset/{assetId}")
     public String facePreview(@PathVariable String assetId, Model model) {
         var asset = assetService.find(assetId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
@@ -67,7 +69,7 @@ public class FaceController {
     /**
      * Enroll a detected face with a person name, then reload the preview.
      */
-    @PostMapping("/faces/detections/{detectionId}/identify")
+    @PostMapping("/detections/{detectionId}/identify")
     public String identifyFace(@PathVariable String detectionId,
                                @RequestParam String displayName,
                                @RequestParam String assetId,
@@ -89,7 +91,7 @@ public class FaceController {
      * Path is retrieved from the {@code face_detections} table to prevent
      * arbitrary file access.
      */
-    @GetMapping("/faces/crops/{detectionId}")
+    @GetMapping("/crops/{detectionId}")
     public ResponseEntity<Resource> crop(@PathVariable String detectionId) throws IOException {
         var fd = faceDetectionService.findDetection(detectionId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND));

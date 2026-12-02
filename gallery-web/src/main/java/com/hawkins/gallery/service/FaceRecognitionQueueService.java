@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.hawkins.gallery.domain.AssetMetadata;
 import com.hawkins.gallery.repository.AssetMetadataRepository;
 import com.hawkins.gallery.review.domain.JobType;
 import com.hawkins.gallery.review.domain.ProcessingJob;
@@ -30,6 +29,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class FaceRecognitionQueueService {
+    /** Submitted work, including tasks waiting for a worker; excludes database backlog. */
+    public int getInFlightCount() {
+        return inFlight.size();
+    }
+
+    public int getQueuedTaskCount() {
+        return ((java.util.concurrent.ThreadPoolExecutor) executor).getQueue().size();
+    }
+
     private final AssetService assets;
     private final AssetMetadataRepository metas;
     private final FaceDetectionService faceDetection;
@@ -105,18 +113,14 @@ public class FaceRecognitionQueueService {
         long started = System.currentTimeMillis();
         var asset = assets.find(assetId).orElseThrow();
         var summary = faceDetection.detectAndRecognise(assetId, Path.of(asset.getStoragePath()));
-        transactions.executeWithoutResult(status -> {
-            AssetMetadata meta = metas.findById(assetId).orElse(null);
-            if (meta == null) {
-                return;
-            }
+        transactions.executeWithoutResult(status -> metas.findById(assetId).ifPresent(meta -> {
             meta.setFaceCount(summary.totalFaces());
             meta.setFaceNames(knownFaces.mergeRecognisedNames(
                     meta.getFaceNames(), summary.recognisedNames(), List.of()));
             meta.setTimingFaceMs(System.currentTimeMillis() - started);
             meta.setAiUpdatedAt(Instant.now());
             metas.save(meta);
-        });
+        }));
         log.info("Face recognition job complete for asset {}: faces={}, recognised={}, duration={}ms",
                 assetId, summary.totalFaces(), summary.matchedFaces(), System.currentTimeMillis() - started);
     }

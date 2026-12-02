@@ -223,3 +223,9 @@ constructing the upload; wall-clock throughput includes that preparation.
 Compare repeated trials, error rates and face counts before changing the
 production concurrency. Faster results with missing faces or errors should not
 be treated as a win. This benchmark does not modify production settings.
+
+### JVM diagnostics and application metrics
+
+See [the observability guide](docs/observability.md) for authenticated Actuator and
+Prometheus endpoints, indexing and AI queue metrics, optional Hibernate statistics,
+JFR/Mission Control, VisualVM attachment, and async-profiler flame graphs.

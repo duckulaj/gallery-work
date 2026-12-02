@@ -27,6 +27,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class NsfwJobProcessor implements NsfwDetectionService {
+    /** Submitted work, including tasks waiting for a worker; excludes database backlog. */
+    public int getInFlightCount() {
+        return inFlight.size();
+    }
+
+    public int getQueuedTaskCount() {
+        return ((java.util.concurrent.ThreadPoolExecutor) executor).getQueue().size();
+    }
+
     private final ReviewQueueService queue;
     private final AssetRepository assets;
     private final AssetReviewRepository reviews;
