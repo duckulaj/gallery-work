@@ -35,7 +35,7 @@ Install:
 Pull the local AI models once:
 
 ```bash
-ollama pull gemma3:4b
+ollama pull qwen4:latest
 ollama pull mxbai-embed-large
 ollama pull minicpm-v4.6
 ```

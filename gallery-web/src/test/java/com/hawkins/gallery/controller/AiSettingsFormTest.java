@@ -11,7 +11,7 @@ class AiSettingsFormTest {
     @Test
     void settingsFormRoundTripsThroughOllamaProperties() {
         AiSettingsForm settings = new AiSettingsForm(
-                "gemma3:4b", 0.2, "mxbai-embed-large:latest",
+                "qwen4:latest", 0.2, "mxbai-embed-large:latest",
                 true, 6, 4000, 6,
                 true, "minicpm-v4.6:latest", 0.0, 512, 768, 4096, 40, 0.9, 1.1, 512, "10m",
                 true, 0.4, 250, 16, 4,
@@ -26,7 +26,7 @@ class AiSettingsFormTest {
     void usesApplicationDefaultsWhenNoSavedSettingsExist() {
         AiSettingsForm settings = AiSettingsForm.from(new MockEnvironment(), new Properties());
 
-        assertThat(settings.chatModel()).isEqualTo("gemma3:4b");
+        assertThat(settings.chatModel()).isEqualTo("qwen4:latest");
         assertThat(settings.embeddingModel()).isEqualTo("mxbai-embed-large:latest");
         assertThat(settings.visionModel()).isEqualTo("minicpm-v4.6:latest");
         assertThat(settings.nsfwReviewThreshold()).isEqualTo(0.2);
