@@ -49,7 +49,7 @@ public record AiSettingsForm(
 
     static AiSettingsForm from(Environment environment, Properties saved) {
         return new AiSettingsForm(
-                string(environment, saved, CHAT_MODEL, "qwen4:latest"),
+                string(environment, saved, CHAT_MODEL, "gemma3:4b"),
                 decimal(environment, saved, CHAT_TEMPERATURE, 0.2),
                 string(environment, saved, EMBEDDING_MODEL, "mxbai-embed-large:latest"),
                 bool(environment, saved, BACKGROUND + "enabled", true),

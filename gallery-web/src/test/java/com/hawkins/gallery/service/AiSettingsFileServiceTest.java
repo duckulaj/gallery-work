@@ -18,7 +18,7 @@ class AiSettingsFileServiceTest {
     void savesSettingsThatCanBeLoadedOnTheNextStartup() throws Exception {
         var service = new AiSettingsFileService(environment(tempDir));
         Properties settings = new Properties();
-        settings.setProperty("spring.ai.ollama.chat.model", "qwen4:latest");
+        settings.setProperty("spring.ai.ollama.chat.model", "gemma3:4b");
         settings.setProperty("app.ai.vision.enabled", "false");
 
         service.save(settings);

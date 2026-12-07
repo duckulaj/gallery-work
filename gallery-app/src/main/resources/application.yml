@@ -39,7 +39,7 @@ spring:
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       chat:
-        model: qwen4:latest
+        model: gemma3:4b
         temperature: 0.2
       embedding:
         model: mxbai-embed-large:latest
