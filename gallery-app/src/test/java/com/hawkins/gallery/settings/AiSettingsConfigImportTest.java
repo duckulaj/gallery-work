@@ -20,7 +20,7 @@ class AiSettingsConfigImportTest {
         Path settingsDir = tempDir.resolve("gallery");
         Files.createDirectories(settingsDir);
         Files.writeString(settingsDir.resolve("ai-settings.properties"),
-                "spring.ai.ollama.chat.model=qwen2.5:7b\n"
+                "spring.ai.ollama.chat.model=qwen3.8:latest\n"
                         + "app.ai.vision.model=minicpm-v4.6:latest\n");
 
         String oldDataRoot = System.getProperty("GALLERY_DATA_ROOT");
@@ -29,7 +29,7 @@ class AiSettingsConfigImportTest {
                 .web(WebApplicationType.NONE)
                 .run()) {
             assertThat(context.getEnvironment().getProperty("spring.ai.ollama.chat.model"))
-                    .isEqualTo("qwen2.5:7b");
+                    .isEqualTo("qwen3.8:latest");
             assertThat(context.getEnvironment().getProperty("app.ai.vision.model"))
                     .isEqualTo("minicpm-v4.6:latest");
         } finally {

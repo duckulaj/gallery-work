@@ -106,7 +106,7 @@ public record AppProperties(
                           @DecimalMin("0.0") double repeatPenalty,
                           @Min(1) int numBatch, @NotBlank String keepAlive) {
         static Vision defaults() {
-            return new Vision(false, "qwen3.8",
+            return new Vision(false, "qwen3.8:latest",
                     0.0d, 768, 672, 4096, 40, 0.9d, 1.1d, 512, "10m");
         }
     }
