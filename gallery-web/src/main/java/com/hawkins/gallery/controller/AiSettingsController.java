@@ -1,8 +1,11 @@
 package com.hawkins.gallery.controller;
 
-import java.io.IOException;
-
+import com.hawkins.gallery.service.AiSettingsService;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -13,23 +16,22 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import com.hawkins.gallery.service.AiSettingsFileService;
-
-import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
 @RequestMapping("/settings")
-@Slf4j
 @Controller
-@RequiredArgsConstructor
 public class AiSettingsController {
-    private final AiSettingsFileService settingsFile;
+    private static final Logger log = LoggerFactory.getLogger(AiSettingsController.class);
+
+    private final AiSettingsService aiSettingsService;
     private final Environment environment;
 
+    public AiSettingsController(AiSettingsService aiSettingsService, Environment environment) {
+        this.aiSettingsService = aiSettingsService;
+        this.environment = environment;
+    }
+
     @GetMapping
-    public String settings(@RequestParam(defaultValue = "false") boolean saved, Model model) throws IOException {
-        model.addAttribute("settings", AiSettingsForm.from(environment, settingsFile.load()));
+    public String settings(@RequestParam(defaultValue = "false") boolean saved, Model model) {
+        model.addAttribute("settings", AiSettingsForm.from(environment, aiSettingsService.loadSettings()));
         model.addAttribute("saved", saved);
         return "settings";
     }
@@ -42,10 +44,11 @@ public class AiSettingsController {
         }
 
         try {
-            settingsFile.save(settings.toProperties());
-        } catch (IOException ex) {
-            log.error("Could not save AI settings", ex);
-            model.addAttribute("saveError", "Settings could not be saved. Check the application data directory permissions.");
+            aiSettingsService.saveSettings(settings.toProperties());
+        } catch (DataAccessException ex) {
+            log.error("Could not save AI settings to the database", ex);
+            model.addAttribute("settings", settings);
+            model.addAttribute("saveError", "Settings could not be saved to the database. Check database connection and permissions.");
             return "settings";
         }
 
