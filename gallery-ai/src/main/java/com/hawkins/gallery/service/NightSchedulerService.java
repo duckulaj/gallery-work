@@ -50,9 +50,9 @@ public class NightSchedulerService {
     public void endNightProcessing() {
         log.info("Night AI window closing at 06:00 — cancelling remaining jobs");
 
+        aiEnrichment.deactivateQueue();
         int halted = assets.haltAiProcessing();
         int cancelled = aiEnrichment.cancelAllInFlight();
-        aiEnrichment.deactivateQueue();
 
         log.info("Night scheduler: halted {} queued job(s), cancelled {} in-flight task(s)", halted, cancelled);
     }

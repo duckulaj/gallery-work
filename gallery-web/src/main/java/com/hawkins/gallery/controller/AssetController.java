@@ -29,11 +29,9 @@ import com.hawkins.gallery.service.FileAccessPolicy;
 
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
-@Slf4j
 @Controller
 @RequiredArgsConstructor
 public class AssetController {
@@ -110,14 +108,9 @@ public class AssetController {
 
     @PostMapping({"/assets/ai/halt", "/assets/ai-halt"})
     public ResponseEntity<String> haltAiProcessing() {
+        aiEnrichment.deactivateQueue();
         int changed = assets.haltAiProcessing();
-        int cancelled = 0;
-        try {
-            cancelled = aiEnrichment.cancelAllInFlight();
-            aiEnrichment.deactivateQueue();
-        } catch (Exception ex) {
-            log.warn("AI halt: could not cancel in-flight tasks: {}", ex.getMessage());
-        }
+        int cancelled = aiEnrichment.cancelAllInFlight();
         return ResponseEntity.ok("Halted " + changed + " AI job(s); requested cancellation of " + cancelled + " in-flight tasks");
     }
 

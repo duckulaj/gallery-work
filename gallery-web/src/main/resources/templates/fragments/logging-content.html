@@ -1,0 +1,45 @@
+<div xmlns:th="http://www.thymeleaf.org" class="row g-3">
+  <section class="col-12 col-xl-7" aria-labelledby="application-log-heading">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0" id="application-log-heading">Application log</h2>
+        <span class="badge text-bg-secondary" th:text="|${logView.lines.size()} recent lines|"></span>
+      </div>
+      <div class="card-body p-0 log-panel">
+        <p th:if="${logView.error != null}" class="alert alert-danger m-3" role="alert"
+           th:text="${logView.error}"></p>
+        <pre th:unless="${logView.error != null}" class="log-lines small m-0 p-3"
+             th:text="${#strings.listJoin(logView.lines, '\n')}"></pre>
+      </div>
+    </div>
+  </section>
+  <section class="col-12 col-xl-5" aria-labelledby="exception-heading">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0" id="exception-heading">Exceptions</h2>
+        <span class="badge text-bg-danger" th:text="${exceptions.size()}"></span>
+      </div>
+      <div class="card-body log-panel">
+        <p th:if="${#lists.isEmpty(exceptions)}" class="text-body-secondary mb-0">
+          No exceptions have been reported since the application started.
+        </p>
+        <article th:each="exception : ${exceptions}" class="border-bottom pb-3 mb-3">
+          <div class="d-flex justify-content-between gap-2">
+            <time class="small text-body-secondary" th:text="${exception.timestamp}"></time>
+            <span class="badge text-bg-danger">Error</span>
+          </div>
+          <h3 class="h6 mt-2 mb-1" th:text="${exception.summary}"></h3>
+          <p class="small text-body-secondary text-break mb-2" th:text="${exception.logger}"></p>
+          <div class="alert alert-info py-2 mb-2">
+            <strong>Likely cause:</strong>
+            <span th:text="${exception.explanation}"></span>
+          </div>
+          <details>
+            <summary class="small">Exception details</summary>
+            <pre class="exception-details small mt-2 mb-0" th:text="${exception.details}"></pre>
+          </details>
+        </article>
+      </div>
+    </div>
+  </section>
+</div>

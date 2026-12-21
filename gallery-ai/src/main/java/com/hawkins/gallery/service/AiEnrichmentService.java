@@ -6,7 +6,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,7 +60,7 @@ public class AiEnrichmentService {
     private final ExecutorService enrichmentExecutor;
     private final ObjectMapper mapper;
     private final ObjectProvider<NsfwDetectionService> nsfwDetection;
-    private final java.util.concurrent.ConcurrentMap<String, CompletableFuture<?>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentMap<String, Future<?>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentMap<String, ActiveProcessState> activeProcesses = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicBoolean knownFaceApplicationActive = new AtomicBoolean();
     private final AtomicInteger knownFaceMatches = new AtomicInteger();
@@ -146,39 +148,63 @@ public class AiEnrichmentService {
         }
 
         for (String id : ids) {
-            inFlight.computeIfAbsent(id, key -> CompletableFuture
-                    .runAsync(() -> processAsset(key), enrichmentExecutor)
-                    .whenComplete((result, error) -> inFlight.remove(key)));
+            submitAsset(id);
+        }
+    }
+
+    private void submitAsset(String assetId) {
+        FutureTask<Void> task = new FutureTask<>(() -> {
+            processAsset(assetId);
+            return null;
+        }) {
+            @Override
+            protected void done() {
+                inFlight.remove(assetId, this);
+            }
+        };
+        if (inFlight.putIfAbsent(assetId, task) == null) {
+            try {
+                enrichmentExecutor.execute(task);
+            } catch (RuntimeException ex) {
+                inFlight.remove(assetId, task);
+                throw ex;
+            }
         }
     }
 
     private void processAsset(String assetId) {
-        Optional<EnrichmentIntermediate> result = claimAndAnalyse(assetId);
-        if (result.isEmpty()) {
-            return;
-        }
-        EnrichmentIntermediate intermediate = result.orElseThrow();
-
-        if (intermediate.applyKnownFaces() && intermediate.faceResult() != null) {
-            knownFaceMatches.addAndGet(intermediate.faceResult().matchedFaces());
-        }
-
-        updateActiveStage(assetId, "NSFW queue");
-        long nsfwQueueStart = System.currentTimeMillis();
-        queueNsfwIfNeeded(assetId);
-        long nsfwQueueMs = System.currentTimeMillis() - nsfwQueueStart;
-
-        updateActiveStage(assetId, "Embedding");
-        long embedStart = System.currentTimeMillis();
         try {
+            Optional<EnrichmentIntermediate> result = claimAndAnalyse(assetId);
+            if (result.isEmpty()) {
+                return;
+            }
+            EnrichmentIntermediate intermediate = result.orElseThrow();
+            checkForCancellation(assetId);
+
+            if (intermediate.applyKnownFaces() && intermediate.faceResult() != null) {
+                knownFaceMatches.addAndGet(intermediate.faceResult().matchedFaces());
+            }
+
+            updateActiveStage(assetId, "NSFW queue");
+            long nsfwQueueStart = System.currentTimeMillis();
+            queueNsfwIfNeeded(assetId);
+            long nsfwQueueMs = System.currentTimeMillis() - nsfwQueueStart;
+            checkForCancellation(assetId);
+
+            updateActiveStage(assetId, "Embedding");
+            long embedStart = System.currentTimeMillis();
             float[] vector = embed.embed(buildEmbeddingText(
                     intermediate.snapshot(), intermediate.aiAnalysis(), intermediate.original()));
+            checkForCancellation(assetId);
             long embedMs = System.currentTimeMillis() - embedStart;
             updateActiveStage(assetId, "Persistence");
             persistAsset(intermediate, vector, embedMs, nsfwQueueMs);
+        } catch (CancellationException ex) {
+            log.info("AI enrichment for asset {} stopped", assetId);
         } catch (Exception ex) {
             log.error("Embedding failed for asset {}: {}", assetId, ex.getMessage());
             markFailed(assetId, ex);
+        } finally {
             activeProcesses.remove(assetId);
         }
     }
@@ -191,10 +217,9 @@ public class AiEnrichmentService {
         String[] keys = inFlight.keySet().toArray(new String[0]);
         int cancelled = 0;
         for (String id : keys) {
-            CompletableFuture<?> f = inFlight.get(id);
-            if (f != null) {
-                boolean c = f.cancel(true);
-                if (c) cancelled++;
+            Future<?> task = inFlight.get(id);
+            if (task != null && task.cancel(true)) {
+                cancelled++;
             }
         }
         log.info("Requested cancellation of {} in-flight AI enrichment tasks", cancelled);
@@ -229,6 +254,7 @@ public class AiEnrichmentService {
         }
         boolean applyKnownFaces = knownFaceApplicationAssets.remove(assetId);
         try {
+            checkForCancellation(assetId);
             AssetSnapshot snapshot = loadSnapshot(assetId);
             Path original = Path.of(snapshot.storagePath()).toAbsolutePath().normalize();
             startActiveProcess(assetId, snapshot.filename(), "EXIF extraction");
@@ -239,25 +265,48 @@ public class AiEnrichmentService {
             sw.start("EXIF extraction");
             Map<String, String> exif = images.exif(original);
             sw.stop();
+            checkForCancellation(assetId);
 
             updateActiveStage(assetId, "AI tagging/vision");
             sw.start("AI tagging/vision");
             AiTaggingService.AiImageAnalysis aiAnalysis = ai.analyzeImage(original, snapshot.filename(), exif);
             sw.stop();
+            checkForCancellation(assetId);
 
             updateActiveStage(assetId, "Face detection");
             sw.start("Face detection");
             FaceDetectionService.FaceDetectionSummary faceResult =
                     faceDetection.detectAndRecognise(assetId, original);
             sw.stop();
+            checkForCancellation(assetId);
 
             return Optional.of(new EnrichmentIntermediate(
                     assetId, snapshot, original, exif, aiAnalysis, faceResult, applyKnownFaces, sw));
+        } catch (CancellationException ex) {
+            activeProcesses.remove(assetId);
+            return Optional.empty();
         } catch (Exception ex) {
+            if (Thread.currentThread().isInterrupted() || isMarkedCancelled(assetId)) {
+                Thread.currentThread().interrupt();
+                activeProcesses.remove(assetId);
+                return Optional.empty();
+            }
             markFailed(assetId, ex);
             activeProcesses.remove(assetId);
             return Optional.empty();
         }
+    }
+
+    private void checkForCancellation(String assetId) {
+        if (Thread.currentThread().isInterrupted() || isMarkedCancelled(assetId)) {
+            throw new CancellationException("AI enrichment cancelled");
+        }
+    }
+
+    private boolean isMarkedCancelled(String assetId) {
+        return metas.findById(assetId)
+                .map(metadata -> metadata.getAiStatus() == AiStatus.CANCELLED)
+                .orElse(false);
     }
 
     /** Persist pre-computed embedding and AI analysis to the DB. */

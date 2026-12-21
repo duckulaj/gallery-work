@@ -45,8 +45,7 @@
                     type="button"
                     hx-post="/assets/ai/halt"
                     hx-swap="none"
-                    hx-confirm="Halt all AI jobs?"
-                    onclick="aiHaltAll();">
+                    hx-confirm="Halt all AI jobs?">
               <i class="bi bi-arrow-repeat ai-spin"></i> Halt all
             </button>
         </span>
@@ -120,47 +119,6 @@
 
   </div>
 </aside>
-
-<script>
-  // Fallback JS for halting AI jobs if htmx is not available or JS-only flow is used.
-  function aiHaltAll() {
-    var btn = document.getElementById('ai-halt-btn');
-    if (!btn) return;
-    btn.disabled = true;
-    var old = btn.innerHTML;
-    btn.innerHTML = '<i class="bi bi-stop-fill"></i> Halting...';
-
-    // Send a POST to the server. The template already has an hx-post on the button
-    // so if htmx is available that will also send a request. This fetch is a
-    // progressive-enhancement fallback.
-    // Include CSRF token header if available as meta tags (Spring CSRF support)
-    var headers = { 'Content-Type': 'application/json' };
-    var csrfTokenMeta = document.querySelector('meta[name="_csrf"]');
-    var csrfHeaderMeta = document.querySelector('meta[name="_csrf_header"]');
-    if (csrfTokenMeta) {
-      var headerName = csrfHeaderMeta ? csrfHeaderMeta.content : 'X-CSRF-TOKEN';
-      headers[headerName] = csrfTokenMeta.content;
-    }
-
-    fetch('/assets/ai/halt', { method: 'POST', headers: headers, body: '{}' })
-      .then(function (resp) {
-        if (resp.ok) {
-          btn.innerHTML = '<i class="bi bi-check-circle"></i> Halted';
-        } else {
-          btn.disabled = false;
-          btn.innerHTML = old;
-          console.error('Halt request failed', resp.status, resp.statusText);
-          alert('Failed to halt AI jobs (status ' + resp.status + ')');
-        }
-      })
-      .catch(function (err) {
-        btn.disabled = false;
-        btn.innerHTML = old;
-        console.error('Halt request error', err);
-        alert('Error halting AI jobs: ' + err);
-      });
-  }
-</script>
 
 </body>
 </html>
